@@ -1,0 +1,106 @@
+name: Build UnzipHelper JAR
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Generate Plugin Source
+        run: |
+          mkdir -p src/main/java/com/strudsen/unzip src/main/resources
+          cat << 'EOF' > src/main/resources/plugin.yml
+          name: UnzipHelper
+          version: 1.0.0
+          main: com.strudsen.unzip.UnzipHelper
+          api-version: '1.21'
+          EOF
+
+          cat << 'EOF' > pom.xml
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>com.strudsen</groupId>
+              <artifactId>UnzipHelper</artifactId>
+              <version>1.0.0</version>
+              <packaging>jar</packaging>
+              <properties>
+                  <maven.compiler.source>21</maven.compiler.source>
+                  <maven.compiler.target>21</maven.compiler.target>
+              </properties>
+              <repositories>
+                  <repository>
+                      <id>papermc</id>
+                      <url>https://repo.papermc.io/repository/maven-public/</url>
+                  </repository>
+              </repositories>
+              <dependencies>
+                  <dependency>
+                      <groupId>io.papermc.paper</groupId>
+                      <artifactId>paper-api</artifactId>
+                      <version>1.21.4-R0.1-SNAPSHOT</version>
+                      <scope>provided</scope>
+                  </dependency>
+              </dependencies>
+          </project>
+          EOF
+
+          cat << 'EOF' > src/main/java/com/strudsen/unzip/UnzipHelper.java
+          package com.strudsen.unzip;
+
+          import org.bukkit.Bukkit;
+          import org.bukkit.plugin.java.JavaPlugin;
+          import java.io.*;
+          import java.nio.file.*;
+          import java.util.zip.*;
+
+          public class UnzipHelper extends JavaPlugin {
+              @Override
+              public void onEnable() {
+                  File zipFile = new File("StrudSMP.zip");
+                  if (!zipFile.exists()) {
+                      getLogger().warning("StrudSMP.zip not found in root directory!");
+                      return;
+                  }
+                  getLogger().info("Extracting StrudSMP.zip on NVMe SSD... please wait...");
+                  try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
+                      ZipEntry entry;
+                      byte[] buffer = new byte[65536];
+                      while ((entry = zis.getNextEntry()) != null) {
+                          File outFile = new File(".", entry.getName());
+                          if (entry.isDirectory()) {
+                              outFile.mkdirs();
+                          } else {
+                              if (outFile.getParentFile() != null) outFile.getParentFile().mkdirs();
+                              try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outFile))) {
+                                  int len;
+                                  while ((len = zis.read(buffer)) > 0) bos.write(buffer, 0, len);
+                              }
+                          }
+                          zis.closeEntry();
+                      }
+                      getLogger().info("DONE! Deleting StrudSMP.zip and shutting down so you can remove UnzipHelper...");
+                      zipFile.delete();
+                      Bukkit.shutdown();
+                  } catch (Exception e) {
+                      getLogger().severe("Unzip failed (if saved as RAR, re-save as ZIP): " + e.getMessage());
+                  }
+              }
+          }
+          EOF
+
+      - name: Compile JAR
+        run: mvn -B package
+
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnzipHelper-1.0.0
+          path: target/UnzipHelper-1.0.0.jar
